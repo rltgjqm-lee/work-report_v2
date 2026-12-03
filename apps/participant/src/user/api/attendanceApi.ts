@@ -280,11 +280,11 @@ export interface ClockInVariables {
   debug?: DebugAttendanceOverride;
 }
 
-// 💡 위치 측위(최대 10초)까지 mutationFn 안에 넣어서, useMutation의 isPending이 측위부터
+// 💡 위치 측위(타임아웃 재시도까지 최대 16초)까지 mutationFn 안에 넣어서, useMutation의 isPending이 측위부터
 // 서버 등록까지 전체 구간을 커버하게 한다 — 화면은 그동안 버튼만 잠그면 된다.
 export const clockInMutationOptions = mutationOptions({
   mutationFn: async ({ participantId, debug }: ClockInVariables) => {
-    // 오프라인이면 측위(최대 5초)를 기다리게 할 이유가 없다 — 어차피 서버에 못 보낸다
+    // 오프라인이면 측위(최대 16초)를 기다리게 할 이유가 없다 — 어차피 서버에 못 보낸다
     if (!navigator.onLine) throw new Error(OFFLINE_ATTENDANCE_MESSAGE);
     const reading = await readCurrentLocation();
     return clockIn(participantId, debug, reading);
@@ -324,7 +324,7 @@ export interface ClockOutVariables {
 
 export const clockOutMutationOptions = mutationOptions({
   mutationFn: async ({ participantId, debug }: ClockOutVariables) => {
-    // 오프라인이면 측위(최대 5초)를 기다리게 할 이유가 없다 — 어차피 서버에 못 보낸다
+    // 오프라인이면 측위(최대 16초)를 기다리게 할 이유가 없다 — 어차피 서버에 못 보낸다
     if (!navigator.onLine) throw new Error(OFFLINE_ATTENDANCE_MESSAGE);
     const reading = await readCurrentLocation();
     return clockOut(participantId, debug, reading);

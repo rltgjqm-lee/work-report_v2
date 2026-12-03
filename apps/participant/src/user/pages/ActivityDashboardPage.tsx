@@ -157,7 +157,7 @@ const ActivityDashboardPage = ({
   const [pendingAttendanceOutTime, setPendingAttendanceOutTime] = useState<string | null>(null);
 
   // 💡 출퇴근 등록 시 현재 위치를 같이 보낸다.
-  // mutationFn 안에서 측위(최대 10초)까지 하므로 isPending이 그 구간 전체를 커버한다.
+  // mutationFn 안에서 측위(타임아웃 재시도까지 최대 16초)까지 하므로 isPending이 그 구간 전체를 커버한다.
   //  — 위치를 못 읽으면(권한 거부/실내) null로 진행한다
   //  - 출퇴근시 서버에 위치를 기록만 하고 위치로 출퇴근을 막지 않는다
   const clockInMutation = useMutation(clockInMutationOptions);
@@ -259,8 +259,8 @@ const ActivityDashboardPage = ({
   const safetyDone = formData.accidentChecked;
   const signatureDone = !!formData.userSignature;
 
-  // 💡 실제 위치를 읽기 전에(최대 5초 걸리는 readCurrentCoordinates) 안드로이드에서는
-  // 기기 위치 서비스가 켜져있는지부터 즉시(부작용 없이) 확인한다 — 꺼져있으면 그 5초를
+  // 💡 실제 위치를 읽기 전에(타임아웃 재시도까지 최대 16초 걸리는 readCurrentLocation) 안드로이드에서는
+  // 기기 위치 서비스가 켜져있는지부터 즉시(부작용 없이) 확인한다 — 꺼져있으면 그 시간을
   // 기다릴 필요 없이 바로 안내할 수 있다. iOS/웹은 확인할 방법이 없어 항상 true라
   // 기존처럼 일단 시도해보고 실패하면 이유를 진단하는 경로를 그대로 탄다.
   const attemptClockIn = async () => {

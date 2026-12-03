@@ -54,7 +54,7 @@ const startForegroundReporting = (
   onStateChange: StateListener,
 ): (() => void) => {
   let stopped = false;
-  // 측위가 최대 10초까지 걸려서, 앞선 보고가 끝나기 전에 다음 보고가 겹칠 수 있다
+  // 측위가 타임아웃 재시도까지 최대 16초 걸려서, 앞선 보고가 끝나기 전에 다음 보고가 겹칠 수 있다
   let reporting = false;
 
   const reportOnce = async () => {

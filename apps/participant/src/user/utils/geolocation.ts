@@ -22,9 +22,15 @@ export const finiteOrNull = (value: number | null | undefined): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
 // 고정밀 측위는 실내에서 오래 걸리거나 아예 못 잡는다. 출근 버튼을 누른 참여자를
-// 무한정 기다리게 할 수 없으니 여기서 끊는다(10초는 체감상 "출근 버튼이 멈춘 것처럼"
-// 느껴질 만큼 길다).
-const TIMEOUT_MS = 5000;
+// 무한정 기다리게 할 수 없으니 한 번 시도에 이만큼만 기다린다. 예전엔 5초였는데,
+// 2026-10-21~12-02 Android에서 정확히 5초에 끊긴 출퇴근 실패(TIMEOUT)가 91건 쌓였고
+// 성공한 측위도 3~5초 걸린 경우가 적지 않아 늘렸다. 기다리는 동안 버튼엔 "확인 중"이 뜬다.
+const TIMEOUT_MS = 8000;
+
+// 타임아웃이면 참여자에게 다시 누르라고 하지 않고 이만큼 더 시도한다 — 첫 시도에서
+// GPS가 깨어나 있어서 두 번째는 대개 금방 잡힌다. 최악의 경우 기다리는 시간은
+// TIMEOUT_MS × (1 + TIMEOUT_RETRY_COUNT).
+const TIMEOUT_RETRY_COUNT = 1;
 
 // 좌표를 못 읽었을 때 기기 쪽 실패 이유 — 출퇴근 실패 기록(attendance_attempt_failures)에
 // 그대로 남겨서 "GPS 오류로 안 찍힌다" 문의가 왔을 때 원인을 구분하는 데 쓴다.
@@ -39,7 +45,7 @@ export type LocationReading = {
   coordinates: Coordinates | null;
   // coordinates가 있으면 null
   failure: LocationReadFailure | null;
-  // 측위에 걸린 시간 — 타임아웃(TIMEOUT_MS)이 현장에서 충분한지 판단하는 근거
+  // 측위에 걸린 시간(재시도까지 합친 전체) — 타임아웃(TIMEOUT_MS)이 현장에서 충분한지 판단하는 근거
   elapsedMs: number;
 };
 
@@ -126,11 +132,12 @@ const failureFromNativeError = (error: unknown): LocationReadFailure => {
 // 새 GPS 좌표 하나를 받으면 바로 감시를 끈다. 근무 중 백그라운드 감시(backgroundLocation.ts)가
 // 돌고 있어도 플러그인이 감시를 여러 개 따로 관리하므로 서로 영향이 없다.
 // backgroundMessage를 안 넣어서 상주 알림도 뜨지 않는다.
-const readCurrentLocationFromNative = (): Promise<LocationReading> => {
+//
+// isRetry면 권한 팝업은 이미 첫 시도에서 지나갔으므로 대기 시간을 더 주지 않는다.
+const readCurrentLocationFromNative = (isRetry: boolean): Promise<LocationReading> => {
   const startedAtMs = Date.now();
-  const timeoutMs = hasNativeLocationSucceeded()
-    ? TIMEOUT_MS
-    : TIMEOUT_MS + PERMISSION_PROMPT_GRACE_MS;
+  const timeoutMs =
+    isRetry || hasNativeLocationSucceeded() ? TIMEOUT_MS : TIMEOUT_MS + PERMISSION_PROMPT_GRACE_MS;
 
   return new Promise((resolve) => {
     let settled = false;
@@ -188,12 +195,25 @@ const readCurrentLocationFromNative = (): Promise<LocationReading> => {
 /**
  * 출퇴근 등록 직전에 현재 위치를 한 번 읽고, 실패했으면 그 이유와 걸린 시간도 같이 돌려줍니다.
  * 하이브리드 앱에서는 네이티브 GPS, 웹에서는 브라우저 Geolocation API를 씁니다.
+ * 타임아웃이면 TIMEOUT_RETRY_COUNT번 더 시도하고, 권한 거부 등 다시 해도 같은 실패는
+ * 바로 돌려줍니다. elapsedMs는 재시도까지 합친 전체 시간입니다.
  *
  * 서버는 좌표가 없으면 LOCATION_REQUIRED로 출퇴근 자체를 막으므로(근무지 확인·안전
  * 관리의 전제), 호출부는 coordinates가 null일 때 그 실패를 사용자에게 안내해야 합니다.
  */
-export const readCurrentLocation = (): Promise<LocationReading> =>
-  Capacitor.isNativePlatform() ? readCurrentLocationFromNative() : readCurrentLocationFromBrowser();
+export const readCurrentLocation = async (): Promise<LocationReading> => {
+  const startedAtMs = Date.now();
+  const readOnce = (isRetry: boolean) =>
+    Capacitor.isNativePlatform()
+      ? readCurrentLocationFromNative(isRetry)
+      : readCurrentLocationFromBrowser();
+
+  let reading = await readOnce(false);
+  for (let retry = 0; retry < TIMEOUT_RETRY_COUNT && reading.failure === "TIMEOUT"; retry += 1) {
+    reading = await readOnce(true);
+  }
+  return { ...reading, elapsedMs: Date.now() - startedAtMs };
+};
 
 /**
  * 현재 위치를 한 번 읽습니다. 권한 거부·측위 실패·타임아웃·미지원 등 어떤 이유로든
