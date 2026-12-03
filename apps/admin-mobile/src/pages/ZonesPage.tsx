@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useState, type ChangeEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
-import { Search } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 
 import { mobileZonesQueryOptions } from "@work-report/admin-core/api/mobile";
 import type { MobileZone } from "@work-report/admin-core/api/mobile";
@@ -90,12 +90,16 @@ const ZoneCard = ({ zone }: { zone: MobileZone }) => {
 const ZonesPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const filter = (searchParams.get("filter") as ZoneFilter | null) ?? "all";
+  const selectedZoneId = Number(searchParams.get("zone")) || null;
   const [keyword, setKeyword] = useState("");
   const { data: zones, isPending, isError, error } = useQuery(mobileZonesQueryOptions);
 
   const allZones = zones ?? [];
+  // 드롭다운은 사업단별로 묶는다 — 조 이름("1조")만으로 수요처를 지은 사업단이 여럿이라
+  const programNames = [...new Set(allZones.map((zone) => zone.programName))];
   const normalizedKeyword = keyword.trim();
   const visibleZones = allZones
+    .filter((zone) => selectedZoneId === null || zone.id === selectedZoneId)
     .filter((zone) => matchesFilter(zone, filter))
     .filter(
       (zone) =>
@@ -104,6 +108,20 @@ const ZonesPage = () => {
         (zone.address ?? "").includes(normalizedKeyword) ||
         zone.programName.includes(normalizedKeyword),
     );
+
+  // 필터 칩과 수요처 드롭다운은 서로 지우지 않고 같이 걸린다
+  const updateSearchParams = (key: "filter" | "zone", value: string | null) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (value) nextParams.set(key, value);
+    else nextParams.delete(key);
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleFilterButtonClick = (zoneFilter: ZoneFilter) =>
+    updateSearchParams("filter", zoneFilter === "all" ? null : zoneFilter);
+
+  const handleZoneSelectChange = (event: ChangeEvent<HTMLSelectElement>) =>
+    updateSearchParams("zone", event.target.value || null);
 
   return (
     <div className="flex min-h-full flex-col">
@@ -119,12 +137,12 @@ const ZonesPage = () => {
           stats={[
             { label: "관제 중", value: `${allZones.filter(hasArea).length}곳` },
             {
-              label: "지금 이탈",
-              value: `${allZones.reduce((sum, zone) => sum + zone.escapeCount, 0)}명`,
+              label: "근무 중",
+              value: `${allZones.reduce((sum, zone) => sum + zone.workingCount, 0)}명`,
             },
             {
-              label: "시간 미설정",
-              value: `${allZones.filter((zone) => zone.scheduleLabel === null).length}곳`,
+              label: "지금 이탈",
+              value: `${allZones.reduce((sum, zone) => sum + zone.escapeCount, 0)}명`,
             },
           ]}
         />
@@ -139,6 +157,32 @@ const ZonesPage = () => {
             className="min-w-0 flex-1 text-[15px] font-bold text-ink outline-none placeholder:text-ink-muted"
           />
         </label>
+        <label className="relative -mt-2 flex h-[52px] items-center rounded-2xl bg-white">
+          <select
+            value={selectedZoneId ?? ""}
+            onChange={handleZoneSelectChange}
+            aria-label="수요처 선택"
+            className="h-full w-full appearance-none truncate rounded-2xl bg-transparent pr-11 pl-4 text-[15px] font-bold text-ink outline-none"
+          >
+            <option value="">수요처 전체</option>
+            {programNames.map((programName) => (
+              <optgroup key={programName} label={programName}>
+                {allZones
+                  .filter((zone) => zone.programName === programName)
+                  .map((zone) => (
+                    <option key={zone.id} value={zone.id}>
+                      {zone.name}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+          <ChevronDown
+            size={18}
+            className="pointer-events-none absolute right-4 text-ink-muted"
+            aria-hidden="true"
+          />
+        </label>
       </header>
 
       <div className="flex flex-none gap-1.5 overflow-x-auto border-b-[1.5px] border-line bg-white px-4 py-2.5">
@@ -147,7 +191,7 @@ const ZonesPage = () => {
             key={zoneFilter.id}
             type="button"
             aria-pressed={filter === zoneFilter.id}
-            onClick={() => setSearchParams({ filter: zoneFilter.id }, { replace: true })}
+            onClick={() => handleFilterButtonClick(zoneFilter.id)}
             className={`flex-none rounded-full px-[15px] py-[9px] text-sm font-extrabold whitespace-nowrap ${
               filter === zoneFilter.id ? "bg-accent text-white" : "bg-soft text-ink-sub"
             }`}
